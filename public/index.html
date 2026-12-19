@@ -14,6 +14,10 @@
   <header>
     <nav id="pages" aria-label="Pages"></nav>
     <div class="right">
+      <button id="ipMapBtn" class="pill" title="Homelab IP map (I or Ctrl+K)">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+        IP Map <kbd>I</kbd>
+      </button>
       <div id="clock" title="Local time"><div class="time"></div><div class="sub">Local time</div></div>
       <button id="weather" class="plain" title="Weather"><div class="time"><span class="wicon"></span><span class="temp">--</span></div><div class="sub city"></div></button>
     </div>
@@ -21,7 +25,7 @@
 
   <main>
     <div id="greeting" hidden><h1></h1><div class="date"></div></div>
-    <form id="search" autocomplete="off"><input name="q" placeholder="Search the web" aria-label="Search"></form>
+    <form id="search" autocomplete="off"><input name="q" placeholder="Search the web" aria-label="Search"><button type="button" id="ipHint" class="hintchip" title="Open the IP map">Homelab IPs <kbd>Ctrl K</kbd></button></form>
     <div id="grid"></div>
   </main>
 
@@ -151,7 +155,71 @@
     </form>
   </dialog>
 
+  <!-- Homelab IP map -->
+  <div id="ipMap" hidden>
+    <section class="ipm-panel" role="dialog" aria-modal="true" aria-labelledby="ipmTitle">
+      <div class="ipm-head">
+        <div class="ipm-logo"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></div>
+        <div class="grow">
+          <h2 id="ipmTitle">Homelab IP Map <span id="ipmCount"></span></h2>
+          <div class="ipm-sub">Quick reference for SSH, RDP, HTTP/S and storage endpoints <span id="ipmUnifi"></span></div>
+        </div>
+        <button type="button" id="ipmImport" class="ipm-btn" hidden>From UniFi</button>
+        <button type="button" id="ipmAdd" class="ipm-btn primary">+ Add entry</button>
+        <button type="button" id="ipmClose" class="ipm-x" aria-label="Close">&times;</button>
+      </div>
+      <div class="ipm-tools">
+        <input id="ipmFilter" placeholder="Filter by IP, service, port or note…" autocomplete="off" spellcheck="false">
+        <div id="ipmKinds"></div>
+      </div>
+      <div id="ipmList"></div>
+    </section>
+  </div>
+
+  <!-- Add / edit IP map entry -->
+  <dialog id="hostDlg">
+    <form method="dialog" id="hostForm">
+      <h2 id="hostTitle">Add entry</h2>
+      <div class="row">
+        <label class="grow">IP address or host<input name="ip" placeholder="192.168.1.10" required spellcheck="false"></label>
+        <label>Type
+          <select name="kind">
+            <option value="https">HTTPS</option><option value="http">HTTP</option><option value="ssh">SSH</option>
+            <option value="rdp">RDP</option><option value="smb">SMB/NFS</option><option value="vnc">VNC</option><option value="other">Other</option>
+          </select>
+        </label>
+        <label style="width:90px">Port<input name="port" inputmode="numeric" placeholder="auto"></label>
+      </div>
+      <label>Name<input name="name" placeholder="Proxmox VE (pve01)"></label>
+      <div class="row">
+        <label class="grow">Group<input name="group" list="hostGroups" placeholder="Network &amp; Infra"></label>
+        <label class="grow" id="hostUserRow">User<input name="user" placeholder="root" spellcheck="false"></label>
+      </div>
+      <datalist id="hostGroups"></datalist>
+      <label id="hostPathRow">Path / share<input name="path" placeholder="/admin or media" spellcheck="false"></label>
+      <label>What runs there<input name="note" placeholder="Primary hypervisor host (VMs &amp; LXC containers)"></label>
+      <label>MAC address <span class="hint">(optional, lets UniFi match it even if the IP changes)</span><input name="mac" placeholder="aa:bb:cc:dd:ee:ff" spellcheck="false"></label>
+      <div class="actions">
+        <button type="button" class="danger" id="hostDelete">Delete</button>
+        <span class="grow"></span>
+        <button type="button" id="hostCancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pick from UniFi -->
+  <dialog id="unifiDlg">
+    <form method="dialog">
+      <h2>Add from UniFi</h2>
+      <input id="unifiFilter" placeholder="Filter devices…" autocomplete="off">
+      <div id="unifiList"></div>
+      <div class="actions"><span class="grow hint">Devices UniFi sees now that are not in your map yet.</span><button type="submit">Close</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" hidden></div>
   <script src="/app.js" type="module"></script>
+  <script src="/ipmap.js" type="module"></script>
 </body>
 </html>

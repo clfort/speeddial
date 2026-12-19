@@ -13,5 +13,8 @@ services:
     environment:
       - TZ=America/Winnipeg
       - BASIC_AUTH=            # optional "user:password"
+      # Optional, for the IP map's online status and "From UniFi" import:
+      - UNIFI_URL=             # e.g. https://192.168.1.1 (your Cloud Gateway)
+      - UNIFI_API_KEY=         # UniFi Network > Settings > Control Plane > Integrations
     volumes:
       - ./data:/data           # shortcuts, settings, icons, backgrounds

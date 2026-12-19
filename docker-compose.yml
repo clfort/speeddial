@@ -11,6 +11,10 @@ services:
       - TZ=${TZ:-America/Winnipeg}
       # Optional password prompt: BASIC_AUTH=user:password
       - BASIC_AUTH=${BASIC_AUTH:-}
+      # Optional UniFi gateway for the IP map (see .env.example)
+      - UNIFI_URL=${UNIFI_URL:-}
+      - UNIFI_API_KEY=${UNIFI_API_KEY:-}
+      - UNIFI_SITE=${UNIFI_SITE:-}
     volumes:
       # Shortcuts, settings, icons and backgrounds live here. Back up this folder.
       - ./data:/data
