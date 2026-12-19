@@ -6,6 +6,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import net from 'node:net';
 import { Agent } from 'undici';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,10 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data
 const UPLOADS = path.join(DATA_DIR, 'uploads');
 const DB_FILE = path.join(DATA_DIR, 'speeddial.json');
 const BASIC_AUTH = process.env.BASIC_AUTH || ''; // "user:password", optional
+// Optional UniFi gateway (Cloud Gateway Ultra etc.) for the IP map: read-only, local API key.
+const UNIFI_URL = (process.env.UNIFI_URL || '').replace(/\/$/, '');
+const UNIFI_API_KEY = process.env.UNIFI_API_KEY || '';
+const UNIFI_SITE = process.env.UNIFI_SITE || '';
 const ICONIFY_API = (process.env.ICONIFY_API || 'https://api.iconify.design').replace(/\/$/, '');
 
 fs.mkdirSync(UPLOADS, { recursive: true });
@@ -49,6 +54,7 @@ function defaultState() {
       { id: 'personal', name: 'Personal', background: '', tiles: [] },
       { id: 'office', name: 'Office', background: '', tiles: [] },
     ],
+    hosts: [], // IP map: { id, ip, name, group, kind, port, user, path, note }
   };
 }
 
@@ -57,6 +63,7 @@ try {
   state = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
   state.settings = { ...defaultState().settings, ...state.settings };
   if (!Array.isArray(state.pages) || !state.pages.length) state.pages = defaultState().pages;
+  if (!Array.isArray(state.hosts)) state.hosts = [];
 } catch {
   state = defaultState();
 }
@@ -524,6 +531,129 @@ app.get('/api/geocode', wrap(async (req, res) => {
   res.json((j.results || []).map((x) => ({ name: x.name, admin: x.admin1 || '', country: x.country || '', lat: x.latitude, lon: x.longitude, timezone: x.timezone })));
 }));
 
+// ---------- IP map (homelab addresses) ----------
+// Each entry is one service on one address: "192.168.1.10 · Proxmox · HTTPS 8006".
+const HOST_KINDS = { http: 80, https: 443, ssh: 22, rdp: 3389, smb: 445, vnc: 5900, other: 0 };
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+const str = (v, max) => String(v ?? '').trim().slice(0, max);
+
+function cleanHost(body, host = {}) {
+  const pick = (k, max) => str(body[k] ?? host[k], max);
+  const ip = pick('ip', 253).toLowerCase();
+  if (!IPV4.test(ip) && !HOSTNAME.test(ip)) throw fail(400, 'Enter an IP address or host name');
+  const kind = Object.hasOwn(HOST_KINDS, pick('kind', 10)) ? pick('kind', 10) : 'other';
+  const rawPort = body.port ?? host.port;
+  const port = rawPort === '' || rawPort == null ? HOST_KINDS[kind] : Number(rawPort);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw fail(400, 'Port must be 1-65535');
+  return {
+    id: /^[a-z0-9]{6,20}$/i.test(host.id || '') ? host.id : uid(),
+    ip,
+    name: pick('name', 60) || ip,
+    group: pick('group', 40) || 'Other',
+    kind,
+    port,
+    user: pick('user', 40),
+    path: pick('path', 200),
+    note: pick('note', 300),
+    mac: pick('mac', 17).toLowerCase(),
+  };
+}
+
+app.get('/api/hosts', (req, res) => res.json({ hosts: state.hosts, unifi: !!(UNIFI_URL && UNIFI_API_KEY) }));
+
+app.post('/api/hosts', wrap(async (req, res) => {
+  const host = cleanHost(req.body || {});
+  state.hosts.push(host);
+  await save();
+  res.json(host);
+}));
+
+app.put('/api/hosts/:id', wrap(async (req, res) => {
+  const i = state.hosts.findIndex((h) => h.id === req.params.id);
+  if (i < 0) throw fail(404, 'Entry not found');
+  state.hosts[i] = cleanHost(req.body || {}, state.hosts[i]);
+  await save();
+  res.json(state.hosts[i]);
+}));
+
+app.delete('/api/hosts/:id', wrap(async (req, res) => {
+  state.hosts = state.hosts.filter((h) => h.id !== req.params.id);
+  await save();
+  res.json({ ok: true });
+}));
+
+// Is the port answering? A plain TCP connect: no login, nothing sent.
+function probe(host, port, timeout = 1500) {
+  return new Promise((resolve) => {
+    if (!port) return resolve(null);
+    const t0 = Date.now();
+    const sock = net.connect({ host, port });
+    const done = (up) => { sock.destroy(); resolve(up ? { up: true, ms: Date.now() - t0 } : { up: false }); };
+    sock.setTimeout(timeout, () => done(false));
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+  });
+}
+
+// UniFi Network "Integration" API (UniFi OS gateways such as the Cloud Gateway Ultra).
+// Create the key in UniFi Network > Settings > Control Plane > Integrations. Read only.
+let unifiCache = { at: 0, data: null };
+async function unifiGet(p) {
+  const res = await fetch(`${UNIFI_URL}/proxy/network/integration/v1${p}`, {
+    headers: { 'X-API-KEY': UNIFI_API_KEY, accept: 'application/json' },
+    dispatcher: insecureAgent, // the gateway uses a self-signed certificate
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`UniFi HTTP ${res.status}`);
+  return res.json();
+}
+async function unifiList(p) {
+  const out = [];
+  for (let offset = 0; offset < 5000;) {
+    const j = await unifiGet(`${p}${p.includes('?') ? '&' : '?'}limit=200&offset=${offset}`);
+    const rows = Array.isArray(j) ? j : j.data || [];
+    out.push(...rows);
+    offset += rows.length;
+    if (!rows.length || Array.isArray(j) || offset >= (j.totalCount ?? 0)) break;
+  }
+  return out;
+}
+async function unifiSnapshot() {
+  if (!UNIFI_URL || !UNIFI_API_KEY) return null;
+  if (unifiCache.data && Date.now() - unifiCache.at < 20000) return unifiCache.data;
+  const sites = await unifiList('/sites');
+  const site = sites.find((s) => [s.id, s.name, s.internalReference].includes(UNIFI_SITE)) || sites[0];
+  if (!site) throw new Error('UniFi: no site found');
+  const [clients, devices] = await Promise.all([unifiList(`/sites/${site.id}/clients`), unifiList(`/sites/${site.id}/devices`)]);
+  const data = [
+    ...clients.map((c) => ({ source: 'client', name: c.name || c.hostname || '', ip: c.ipAddress || '', mac: (c.macAddress || '').toLowerCase(), type: c.type || '', online: true, since: c.connectedAt || null })),
+    ...devices.map((d) => ({ source: 'device', name: d.name || d.model || '', ip: d.ipAddress || '', mac: (d.macAddress || '').toLowerCase(), type: d.model || 'UniFi device', online: String(d.state || '').toUpperCase() === 'ONLINE', since: null })),
+  ];
+  unifiCache = { at: Date.now(), data };
+  return data;
+}
+
+// Live status for every saved entry: port check + (optional) what UniFi sees on that IP or MAC.
+app.get('/api/hosts/status', wrap(async (req, res) => {
+  const unifiP = unifiSnapshot().then((d) => ({ list: d }), (e) => ({ error: e.message }));
+  const ports = await Promise.all(state.hosts.map((h) => probe(h.ip, h.port)));
+  const u = await unifiP;
+  const status = {};
+  state.hosts.forEach((h, i) => {
+    const seen = u.list?.find((c) => (h.mac && c.mac === h.mac) || (c.ip && c.ip === h.ip));
+    status[h.id] = { port: ports[i], unifi: seen ? { online: seen.online, name: seen.name, type: seen.type, since: seen.since, ip: seen.ip } : null };
+  });
+  res.json({ status, unifi: u.list ? 'ok' : u.error || 'off', checkedAt: new Date().toISOString() });
+}));
+
+// Everything UniFi sees right now, for "Import from UniFi".
+app.get('/api/unifi/clients', wrap(async (req, res) => {
+  if (!UNIFI_URL || !UNIFI_API_KEY) throw fail(400, 'Set UNIFI_URL and UNIFI_API_KEY to use UniFi');
+  const list = await unifiSnapshot().catch((e) => { throw fail(502, e.message); });
+  res.json({ clients: list.filter((c) => c.ip) });
+}));
+
 // Backup / restore
 app.get('/api/export', (req, res) => {
   res.set('Content-Disposition', `attachment; filename="speeddial-${new Date().toISOString().slice(0, 10)}.json"`).json(state);
@@ -531,7 +661,7 @@ app.get('/api/export', (req, res) => {
 app.post('/api/import', wrap(async (req, res) => {
   const s = req.body;
   if (!s || !Array.isArray(s.pages) || !s.settings) throw fail(400, 'Not a SpeedDial backup');
-  state = { settings: { ...defaultState().settings, ...s.settings }, pages: s.pages };
+  state = { settings: { ...defaultState().settings, ...s.settings }, pages: s.pages, hosts: Array.isArray(s.hosts) ? s.hosts.map((h) => cleanHost(h, { id: h.id })) : [] };
   await save();
   res.json({ ok: true });
 }));

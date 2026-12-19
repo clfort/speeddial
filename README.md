@@ -29,6 +29,19 @@ your own background, the local time and the weather. Nothing else.
   for all pages or just the current one, with a "darken" slider.
 - **Weather:** [Open-Meteo](https://open-meteo.com/), no API key. Winnipeg by
   default; change the city in settings. Click the temperature for a 5-day forecast.
+- **Homelab IP map:** click **IP Map** (top right), press `I` or `Ctrl/⌘ K`.
+  One line per service: IP, name, what runs there, and the type (HTTP/S, SSH,
+  RDP, SMB/NFS, VNC, other) with its port. Click the IP to copy it; the button
+  opens web UIs, copies the `ssh user@ip -p port` command or the `\\ip\share`
+  path, or downloads a ready-made `.rdp` file. Filter by text or type; entries
+  are grouped (Network & Infra, Virtualization…). A dot shows whether the port
+  answers (green), the device is on but the service is not (amber), or nothing
+  answers (red); it refreshes every 30 seconds while the map is open.
+- **UniFi (optional):** set `UNIFI_URL` (e.g. `https://192.168.1.1`) and
+  `UNIFI_API_KEY` (UniFi Network → Settings → Control Plane → Integrations →
+  create API key). The map then also shows what the gateway sees on each IP or
+  MAC, and **From UniFi** lists connected clients and UniFi devices that are not
+  in the map yet, ready to add with one click. Read only.
 - **Backup:** settings → *Download backup* / *Restore backup* (one JSON file).
 
 Icons are looked up from the
