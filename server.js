@@ -49,6 +49,8 @@ function defaultState() {
       showGreeting: true,
       titleMode: 'quote',   // 'quote' (random quote), 'greeting' or 'none'
       quotes: DEFAULT_QUOTES,
+      ipSubnet: '',         // IP map "Space" view, e.g. 192.168.1.0/24 ('' = guess from entries)
+      ipDhcp: '',           // DHCP pool shown in the Space view, e.g. 192.168.1.100-192.168.1.254
     },
     pages: [
       { id: 'personal', name: 'Personal', background: '', tiles: [] },
@@ -560,7 +562,10 @@ function cleanHost(body, host = {}) {
   };
 }
 
-app.get('/api/hosts', (req, res) => res.json({ hosts: state.hosts, unifi: !!(UNIFI_URL && UNIFI_API_KEY) }));
+app.get('/api/hosts', (req, res) => res.json({
+  hosts: state.hosts, unifi: !!(UNIFI_URL && UNIFI_API_KEY),
+  subnet: state.settings.ipSubnet || '', dhcp: state.settings.ipDhcp || '',
+}));
 
 app.post('/api/hosts', wrap(async (req, res) => {
   const host = cleanHost(req.body || {});
