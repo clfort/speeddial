@@ -169,10 +169,19 @@
         <button type="button" id="ipmClose" class="ipm-x" aria-label="Close">&times;</button>
       </div>
       <div class="ipm-tools">
+        <div class="ipm-view" role="tablist">
+          <button type="button" data-view="list" class="on">List</button>
+          <button type="button" data-view="space">Space</button>
+        </div>
         <input id="ipmFilter" placeholder="Filter by IP, service, port or note…" autocomplete="off" spellcheck="false">
         <div id="ipmKinds"></div>
+        <div id="ipmSpaceTools" hidden>
+          <label>Subnet <input id="ipmSubnet" placeholder="192.168.1.0/24" spellcheck="false"></label>
+          <label>DHCP pool <input id="ipmDhcp" placeholder="192.168.1.100-192.168.1.254" spellcheck="false"></label>
+        </div>
       </div>
       <div id="ipmList"></div>
+      <div id="ipmSpace" hidden></div>
     </section>
   </div>
 

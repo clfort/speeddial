@@ -37,6 +37,13 @@ your own background, the local time and the weather. Nothing else.
   are grouped (Network & Infra, Virtualization…). A dot shows whether the port
   answers (green), the device is on but the service is not (amber), or nothing
   answers (red); it refreshes every 30 seconds while the map is open.
+- **Space view:** in the IP map click **Space** to see every address of your
+  subnet as a grid: green = free, striped = free but inside the DHCP pool,
+  red = in your map (dashed when it is not answering), amber = seen by UniFi
+  but not in your map yet, gray = network/broadcast. Click a free address (or
+  **Use next free**) to add an entry with that IP, a used one to edit it.
+  Set the subnet (default: guessed from your entries, /22 to /30) and the DHCP
+  pool (e.g. `100-254`, see UniFi → Settings → Networks) at the top.
 - **UniFi (optional):** set `UNIFI_URL` (e.g. `https://192.168.1.1`) and
   `UNIFI_API_KEY` (UniFi Network → Settings → Control Plane → Integrations →
   create API key). The map then also shows what the gateway sees on each IP or
